@@ -1159,17 +1159,25 @@
         document.querySelectorAll('.modes button[data-mode]').forEach((b) => b.addEventListener('click', () => {
             S.mode = b.dataset.mode;
             renderUi();
+            // zone mode starts with one zone, so a single zone needs no extra tap
+            if (S.mode === 'zones' && S.zones.length === 0) addZone();
+            renderUi();
             draw();
         }));
 
         $('btnRepeat').addEventListener('click', () => { S.repeat = (S.repeat % 3) + 1; renderUi(); });
 
-        $('btnAddZone').addEventListener('click', () => {
+        /** A 2 m square in the middle of the visible map; each further one a bit larger, so they don't hide each other. */
+        function addZone() {
             if (!S.map) return;
             const ins = insets();
             const [cx, cy] = screenToMm(window.innerWidth / 2, (ins.top + window.innerHeight - ins.bottom) / 2);
             const half = 1000 + S.zones.length * 150;
             S.zones.push([cx - half, cy - half, cx + half, cy + half]);
+        }
+
+        $('btnAddZone').addEventListener('click', () => {
+            addZone();
             renderUi();
             draw();
         });
