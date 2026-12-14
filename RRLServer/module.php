@@ -482,10 +482,14 @@ class RoborockLocalServer extends IPSModule
             }
             $reply = $this->GetBuffer('Reply' . $id);
             if ($reply !== '') {
-                // an RPC answer instead of a map: usually an error, e.g. no map yet
+                // The robot acknowledges get_map_v1 with ["ok"] and sends the map as a separate 301 frame, in
+                // either order. Only an error ends the wait.
+                $this->SetBuffer('Reply' . $id, '');
                 $decoded = json_decode($reply, true);
-                $result = ['ok' => false, 'error' => $decoded['error'] ?? $decoded['result'] ?? 'no map'];
-                break;
+                if (isset($decoded['error'])) {
+                    $result = ['ok' => false, 'error' => $decoded['error']];
+                    break;
+                }
             }
             IPS_Sleep(50);
         } while (microtime(true) < $deadline);
