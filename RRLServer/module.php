@@ -16,7 +16,7 @@ require_once __DIR__ . '/../libs/RoborockProtocol.php';
  * Version 0.1 is the transport test: it finds out how Symcon's MQTT Client carries the binary payloads
  * (UTF-8 encoded bytes or hex) and whether replies and maps arrive intact. There are no child modules yet.
  */
-class RRLServer extends IPSModule
+class RoborockLocalServer extends IPSModule
 {
     private const MQTT_CLIENT = '{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}';
     private const MQTT_TX = '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}';
