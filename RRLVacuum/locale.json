@@ -91,6 +91,7 @@
             "Room %d": "Raum %d",
             "Map %d": "Karte %d",
             "No rooms given": "Keine Räume angegeben",
+            "No map available": "Keine Karte verfügbar",
             "A zone needs x1, y1, x2, y2": "Eine Zone braucht x1, y1, x2, y2",
             "No zones given": "Keine Zonen angegeben",
             "Unknown consumable": "Unbekanntes Verbrauchsteil",

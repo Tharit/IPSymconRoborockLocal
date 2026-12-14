@@ -51,6 +51,8 @@ it works and every 60 s while idle. The map refreshes every 8 s while it works. 
 
 | Function | |
 |---|---|
+| `RRL_GetStatus(int $id): array` | Last known state, battery, error, fan and water, running job, map flag |
+| `RRL_GetMap(int $id): array` | Parsed map: grid, rooms, robot, dock, zones; everything in robot millimetres |
 | `RRL_GetRooms(int $id): array` | Rooms of the current map, `[['id' => 16, 'name' => 'Küche'], ...]` |
 | `RRL_CleanRooms(int $id, array $Rooms, int $Repeat)` | Cleans the rooms (ids from `GetRooms`) in that order, 1-3 times |
 | `RRL_CleanZones(int $id, array $Zones, int $Repeat)` | Cleans rectangles `[[x1, y1, x2, y2], ...]` in robot millimetres |

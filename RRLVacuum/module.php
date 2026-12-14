@@ -195,6 +195,32 @@ class RoborockLocalVacuum extends IPSModule
         return true;
     }
 
+    /**
+     * The parsed map (see RoborockMap::Parse), fetched first if none is loaded yet. Everything in robot millimetres;
+     * grid cell (cx, cy), row 0 at the top: x = (cx + left) * 50, y = (h - 1 - cy + top) * 50.
+     */
+    public function GetMap(): array
+    {
+        $map = json_decode($this->GetBuffer('Map'), true);
+        if (!is_array($map)) {
+            $this->UpdateMap();
+            $map = json_decode($this->GetBuffer('Map'), true);
+        }
+        if (!is_array($map)) {
+            throw new RuntimeException($this->GetBuffer('MapError') ?: $this->Translate('No map available'));
+        }
+        return $map;
+    }
+
+    /** The last known status: state, battery, error, fan, water, cleaning job, map flag (as shown in the tile). */
+    public function GetStatus(): array
+    {
+        $status = $this->TileStatus(json_decode($this->GetBuffer('Status'), true) ?: []);
+        $status['fanText'] = self::FAN_POWERS[$status['fan']] ?? '';
+        $status['waterText'] = self::WATER_LEVELS[$status['water']] ?? '';
+        return $status;
+    }
+
     private function MapFailed(string $error): bool
     {
         $this->SendDebug('Map', $error, 0);
