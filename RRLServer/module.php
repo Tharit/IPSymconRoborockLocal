@@ -7,28 +7,28 @@ require_once __DIR__ . '/../libs/RoborockProtocol.php';
 /**
  * Roborock Local Server: the account connection to a local_roborock_server.
  *
- * Chain:  [vacuum instances] -> Roborock Local Server (this splitter) -> MQTT Client -> Client Socket (TLS)
+ * Chain:  Roborock Local Vacuum (children) -> Roborock Local Server (this splitter) -> MQTT Client -> Client Socket (TLS)
  *
- * - HTTPS: logs in with email + PIN, reads the home (devices with duid and localKey).
+ * - HTTPS: logs in with email + PIN, reads the home (devices with duid and localKey, room names).
  * - MQTT:  configures its MQTT Client / Client Socket parents with the derived credentials, publishes
  *          encrypted "1.0" frames to rr/m/i/{u}/{user}/{duid}, receives replies on rr/m/o/{u}/{user}/{duid}.
+ *          Symcon's MQTT Client carries the binary frames as UTF-8 encoded bytes (verified in 0.1).
  *
- * Version 0.1 is the transport test: it finds out how Symcon's MQTT Client carries the binary payloads
- * (UTF-8 encoded bytes or hex) and whether replies and maps arrive intact. There are no child modules yet.
+ * Children talk to it with ForwardData:
+ *   {"Function":"Rpc", "Duid", "Method", "Params", "Timeout"?}  -> {"ok":true,"result":..} | {"ok":false,"error":..}
+ *   {"Function":"Map", "Duid"}                                   -> {"ok":true,"map":"<base64 of the gunzipped rr map>"}
+ *   {"Function":"Devices"} / {"Function":"Rooms"}               -> the device list / {roomId: name} of the home
+ * and receive {"Duid", "Type":"push", "Dps":{...}} for unsolicited status messages.
  */
 class RoborockLocalServer extends IPSModule
 {
     private const MQTT_CLIENT = '{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}';
     private const MQTT_TX = '{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}';
     private const CLIENT_SOCKET = '{3CFF0FD9-E306-41DB-9B5A-9D06D38576C3}';
-
-    // PayloadEncoding property
-    private const ENC_AUTO = 0;
-    private const ENC_UTF8 = 1;
-    private const ENC_HEX = 2;
-    private const ENC_NAMES = [self::ENC_UTF8 => 'utf8', self::ENC_HEX => 'hex'];
+    private const TO_CHILDREN = '{23AE496E-C7B9-460E-9956-E2B6D4DDE8D6}';
 
     private const REPLY_TIMEOUT_MS = 10000;
+    private const MAP_TIMEOUT_MS = 20000;
 
     public function Create()
     {
@@ -41,15 +41,14 @@ class RoborockLocalServer extends IPSModule
         $this->RegisterPropertyString('Email', '');
         $this->RegisterPropertyString('PIN', '');
         $this->RegisterPropertyBoolean('VerifyTLS', true);
-        $this->RegisterPropertyInteger('PayloadEncoding', self::ENC_AUTO);
 
         // login response (uid, token, rruid, rriot) and the fingerprint of the settings it was made with
         $this->RegisterAttributeString('UserData', '');
         $this->RegisterAttributeString('LoginFingerprint', '');
-        // duid => {name, localKey, model, online}
+        // duid => {name, localKey, model, online, pv}
         $this->RegisterAttributeString('Devices', '{}');
-        // payload encoding seen on received frames: '', 'utf8' or 'hex'
-        $this->RegisterAttributeString('DetectedEncoding', '');
+        // room id (as in get_room_mapping) => name
+        $this->RegisterAttributeString('Rooms', '{}');
 
         $this->RegisterMessage(0, IPS_KERNELSTARTED);
     }
@@ -100,13 +99,7 @@ class RoborockLocalServer extends IPSModule
         if (count($options) === 0) {
             $options[] = ['caption' => $this->Translate('(log in first)'), 'value' => ''];
         }
-        $detected = $this->ReadAttributeString('DetectedEncoding');
-        $diagnostics = sprintf(
-            $this->Translate('Received MQTT messages: %d. Payload encoding seen on received frames: %s.'),
-            (int) $this->GetBuffer('RxCount'),
-            $detected === '' ? $this->Translate('none yet') : $detected
-        );
-        $this->PatchForm($form['actions'], $options, $diagnostics);
+        $this->PatchForm($form['actions'], $options);
         return json_encode($form);
     }
 
@@ -127,148 +120,81 @@ class RoborockLocalServer extends IPSModule
         foreach ($this->GetDevices() as $duid => $device) {
             $lines[] = sprintf('%s: %s, %s, %s', $duid, $device['name'], $device['model'], $device['online'] ? 'online' : 'offline');
         }
-        $lines[] = '';
-        $lines[] = $this->ParentReport();
         return implode("\n", $lines);
     }
 
-    /** Re-reads the devices of the home with the current session. */
+    /** Re-reads the devices and rooms of the home with the current session. */
     public function UpdateDevices(): string
     {
         try {
-            $this->FetchDevices();
+            $this->FetchHome();
         } catch (Throwable $e) {
             return $e->getMessage();
         }
         return sprintf($this->Translate('%d devices.'), count($this->GetDevices()));
     }
 
-    /** The configuration of the MQTT Client and Client Socket, to check property names and values. */
+    /** The configuration of the MQTT Client and Client Socket. */
     public function ShowParentConfiguration(): string
     {
         return $this->ParentReport();
     }
 
-    /**
-     * Transport test: sends get_status once with the payload as UTF-8 encoded bytes and once as hex,
-     * and reports which of them the robot answered.
-     */
-    public function TestStatus(string $Duid): string
-    {
-        $lines = [];
-        foreach ([self::ENC_UTF8, self::ENC_HEX] as $encoding) {
-            $name = self::ENC_NAMES[$encoding];
-            try {
-                $start = microtime(true);
-                $id = $this->SendRpc($Duid, 'get_status', [], [], $encoding);
-                $reply = $this->WaitForReply($id, 6000);
-                if ($reply === null) {
-                    $lines[] = sprintf('%s: %s', $name, $this->Translate('no reply within 6 s'));
-                } else {
-                    $lines[] = sprintf('%s: %s %d ms: %s', $name, $this->Translate('reply after'), (int) ((microtime(true) - $start) * 1000), json_encode($reply['result'] ?? $reply['error'] ?? $reply));
-                }
-            } catch (Throwable $e) {
-                $lines[] = sprintf('%s: %s', $name, $e->getMessage());
-            }
-        }
-        $detected = $this->ReadAttributeString('DetectedEncoding');
-        $lines[] = '';
-        $lines[] = $this->Translate('Payload encoding seen on received frames') . ': ' . ($detected === '' ? $this->Translate('none yet') : $detected);
-        $lines[] = $this->Translate('Received MQTT messages') . ': ' . (int) $this->GetBuffer('RxCount');
-        return implode("\n", $lines);
-    }
-
-    /** Sends one command and returns the robot's answer (result or error) as JSON. */
+    /** Sends one command to a device and returns its answer (result or error) as JSON. For testing. */
     public function SendCommand(string $Duid, string $Method, string $Params): string
     {
         $params = $Params === '' ? [] : json_decode($Params, true);
         if ($Params !== '' && json_last_error() !== JSON_ERROR_NONE) {
             return $this->Translate('Params are not valid JSON') . ': ' . json_last_error_msg();
         }
-        try {
-            $id = $this->SendRpc($Duid, $Method, $params);
-            $reply = $this->WaitForReply($id, self::REPLY_TIMEOUT_MS);
-        } catch (Throwable $e) {
-            return $e->getMessage();
-        }
-        if ($reply === null) {
-            return $this->Translate('No reply within 10 s');
-        }
-        return json_encode(isset($reply['error']) ? ['error' => $reply['error']] : ($reply['result'] ?? null), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-    }
-
-    /** Transport test for large binary replies: requests the map and reports what arrived. */
-    public function TestMap(string $Duid): string
-    {
-        $user = $this->GetUserData();
-        if ($user === null) {
-            return $this->Translate('Not logged in');
-        }
-        $endpoint = RoborockProtocol::MapEndpoint((string) $user['rriot']['k']);
-        $nonce = random_bytes(16);
-        try {
-            $id = $this->NewRequestId();
-            $this->SetBuffer('MapRequest', json_encode(['id' => $id, 'endpoint' => $endpoint, 'nonce' => bin2hex($nonce)]));
-            $start = microtime(true);
-            $this->SendRpc($Duid, 'get_map_v1', [], ['security' => ['endpoint' => $endpoint, 'nonce' => bin2hex($nonce)]], null, $id);
-        } catch (Throwable $e) {
-            return $e->getMessage();
-        }
-        $result = $this->WaitForBuffer('Map' . $id, 15000);
-        if ($result === null) {
-            $reply = $this->ReadReply($id);
-            return $reply !== null
-                ? $this->Translate('No map, but an RPC reply') . ': ' . json_encode($reply)
-                : $this->Translate('No map within 15 s');
-        }
-        $info = json_decode($result, true);
-        return sprintf(
-            "%s %d ms\n%s: %d bytes\n%s: %d bytes, %s %s\n%s: %s",
-            $this->Translate('Map after'),
-            (int) ((microtime(true) - $start) * 1000),
-            $this->Translate('Encrypted payload'),
-            $info['payloadSize'],
-            $this->Translate('Map'),
-            $info['size'],
-            $this->Translate('starts with'),
-            $info['magic'],
-            $this->Translate('First 32 bytes'),
-            $info['head']
-        );
+        $reply = $this->Rpc($Duid, $Method, $params, self::REPLY_TIMEOUT_MS);
+        return json_encode($reply['ok'] ? $reply['result'] : ['error' => $reply['error']], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     // ================================================================ data flow
 
+    /** Requests from the vacuum instances. */
+    public function ForwardData($JSONString)
+    {
+        $data = json_decode($JSONString, true);
+        switch ($data['Function'] ?? '') {
+            case 'Rpc':
+                $timeout = (int) ($data['Timeout'] ?? self::REPLY_TIMEOUT_MS);
+                return json_encode($this->Rpc((string) $data['Duid'], (string) $data['Method'], $data['Params'] ?? [], $timeout));
+            case 'Map':
+                return json_encode($this->RequestMap((string) $data['Duid']));
+            case 'Devices':
+                $devices = [];
+                foreach ($this->GetDevices() as $duid => $device) {
+                    unset($device['localKey']);
+                    $devices[$duid] = $device;
+                }
+                return json_encode($devices);
+            case 'Rooms':
+                return $this->ReadAttributeString('Rooms');
+        }
+        return json_encode(['ok' => false, 'error' => 'unknown function']);
+    }
+
+    /** Messages from the MQTT Client. */
     public function ReceiveData($JSONString)
     {
         $data = json_decode($JSONString, true);
         if (!is_array($data) || !isset($data['Topic'])) {
             return '';
         }
-        $this->SetBuffer('RxCount', (string) ((int) $this->GetBuffer('RxCount') + 1));
         $topic = (string) $data['Topic'];
-        $raw = (string) ($data['Payload'] ?? '');
-
         if (strpos($topic, 'rr/m/o/') !== 0) {
             return '';
         }
         $duid = substr($topic, strrpos($topic, '/') + 1);
         $device = $this->GetDevices()[$duid] ?? null;
         if ($device === null) {
-            $this->SendDebug('<- ' . $duid, 'unknown device, ' . strlen($raw) . ' chars', 0);
             return '';
         }
 
-        [$binary, $encoding] = $this->DetectPayload($raw);
-        if ($binary === null) {
-            $this->SendDebug('<- ' . $duid, 'no valid frame in payload (' . strlen($raw) . ' chars): ' . bin2hex(substr($raw, 0, 48)), 0);
-            return '';
-        }
-        if ($this->ReadAttributeString('DetectedEncoding') !== $encoding) {
-            $this->WriteAttributeString('DetectedEncoding', $encoding);
-            $this->SendDebug('Payload encoding', 'received frames are ' . $encoding . ' encoded', 0);
-        }
-
+        // Symcon hands the binary payload over as UTF-8 encoded bytes
+        $binary = mb_convert_encoding((string) ($data['Payload'] ?? ''), 'ISO-8859-1', 'UTF-8');
         try {
             $frame = RoborockProtocol::DecodeFrame($device['localKey'], $binary);
         } catch (Throwable $e) {
@@ -276,6 +202,7 @@ class RoborockLocalServer extends IPSModule
             return '';
         }
         if ($frame === null) {
+            $this->SendDebug('<- ' . $duid, 'no frame in ' . strlen($binary) . ' bytes', 0);
             return '';
         }
 
@@ -291,20 +218,22 @@ class RoborockLocalServer extends IPSModule
             return '';
         }
         $rpc = $decoded['rpc'];
-        if ($rpc !== null && isset($rpc['id'])) {
-            if (($rpc['result'] ?? null) === ['retry']) {
-                // provisional; the real answer follows with the same id
-                return '';
-            }
+        if ($rpc !== null && isset($rpc['id']) && ($rpc['result'] ?? null) !== ['retry']) {
+            // ["retry"] is provisional; the real answer follows with the same id
             $this->SetBuffer('Reply' . $rpc['id'], json_encode($rpc));
         }
         if (count($decoded['dps']) > 0) {
-            $this->SendDebug('<- ' . $duid . ' push', json_encode($decoded['dps']), 0);
+            $this->SendDataToChildren(json_encode([
+                'DataID' => self::TO_CHILDREN,
+                'Duid'   => $duid,
+                'Type'   => 'push',
+                'Dps'    => $decoded['dps'],
+            ]));
         }
         return '';
     }
 
-    // ================================================================ login and devices
+    // ================================================================ login and home
 
     private function DoLogin(): void
     {
@@ -325,11 +254,11 @@ class RoborockLocalServer extends IPSModule
         $this->WriteAttributeString('LoginFingerprint', $this->Fingerprint());
         $this->SendDebug('Login', 'ok, MQTT ' . $user['rriot']['r']['m'] . ', u=' . $user['rriot']['u'], 0);
 
-        $this->FetchDevices();
+        $this->FetchHome();
         $this->ConfigureParents();
     }
 
-    private function FetchDevices(): void
+    private function FetchHome(): void
     {
         $user = $this->GetUserData();
         if ($user === null) {
@@ -361,8 +290,15 @@ class RoborockLocalServer extends IPSModule
                 'pv'       => (string) ($device['pv'] ?? ''),
             ];
         }
+        $rooms = [];
+        foreach ($home['rooms'] ?? [] as $room) {
+            if (isset($room['id'])) {
+                $rooms[(string) $room['id']] = (string) ($room['name'] ?? '');
+            }
+        }
         $this->WriteAttributeString('Devices', json_encode($devices));
-        $this->SendDebug('Devices', implode(', ', array_map(static fn ($d, $k) => $k . ' ' . $d['model'] . ' pv=' . $d['pv'], $devices, array_keys($devices))), 0);
+        $this->WriteAttributeString('Rooms', json_encode($rooms, JSON_FORCE_OBJECT));
+        $this->SendDebug('Home', sprintf('%d devices, %d rooms', count($devices), count($rooms)), 0);
     }
 
     private function HawkAuthorization(array $user, string $path, array $query = []): string
@@ -411,7 +347,7 @@ class RoborockLocalServer extends IPSModule
     // ================================================================ MQTT parents
 
     /** Writes the broker address and the derived credentials into the MQTT Client and its Client Socket. */
-    private function ConfigureParents(): array
+    private function ConfigureParents(): void
     {
         $user = $this->GetUserData();
         if ($user === null) {
@@ -420,11 +356,11 @@ class RoborockLocalServer extends IPSModule
         $broker = RoborockProtocol::ParseBrokerUrl($user['rriot']['r']['m']);
         [$mqttUser, $mqttPassword] = RoborockProtocol::MqttCredentials($user['rriot']['u'], $user['rriot']['s'], $user['rriot']['k']);
 
-        $report = [];
         $mqttId = IPS_GetInstance($this->InstanceID)['ConnectionID'];
         if ($mqttId === 0) {
             throw new RuntimeException('No MQTT Client parent');
         }
+        $report = [];
         $report['MQTT Client'] = $this->SetProperties($mqttId, [
             'ClientID' => 'symcon-rrl-' . $this->InstanceID,
             'UserName' => $mqttUser,
@@ -446,15 +382,9 @@ class RoborockLocalServer extends IPSModule
             'Open'       => true,
         ]);
         $this->SendDebug('ConfigureParents', json_encode($report), 0);
-        return $report;
     }
 
-    /**
-     * Sets the properties that exist on the instance and applies them if something changed.
-     * Property names of the MQTT Client and Client Socket are not documented; missing ones are reported.
-     *
-     * @return array name => 'set' | 'unchanged' | 'missing'
-     */
+    /** Sets the properties that exist on the instance and applies them if something changed. */
     private function SetProperties(int $instanceId, array $wanted): array
     {
         $current = json_decode(IPS_GetConfiguration($instanceId), true);
@@ -506,16 +436,75 @@ class RoborockLocalServer extends IPSModule
 
     // ================================================================ RPC
 
-    /** Encrypts and publishes one request; returns its id. */
-    private function SendRpc(string $duid, string $method, $params, array $extraInner = [], ?int $encoding = null, ?int $id = null): int
+    /** Sends a request and waits for the answer. */
+    private function Rpc(string $duid, string $method, $params, int $timeoutMs, array $extraInner = [], ?int $id = null): array
+    {
+        try {
+            $id = $this->Publish($duid, $method, $params, $extraInner, $id);
+        } catch (Throwable $e) {
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+        $raw = $this->WaitForBuffer('Reply' . $id, $timeoutMs);
+        if ($raw === null) {
+            return ['ok' => false, 'error' => 'timeout'];
+        }
+        $reply = json_decode($raw, true);
+        if (isset($reply['error'])) {
+            return ['ok' => false, 'error' => $reply['error']];
+        }
+        return ['ok' => true, 'result' => $reply['result'] ?? null];
+    }
+
+    /** get_map_v1; the robot answers with a protocol 301 frame (or an RPC error). */
+    private function RequestMap(string $duid): array
     {
         $user = $this->GetUserData();
         if ($user === null) {
-            throw new RuntimeException($this->Translate('Not logged in'));
+            return ['ok' => false, 'error' => 'not logged in'];
         }
+        $endpoint = RoborockProtocol::MapEndpoint((string) $user['rriot']['k']);
+        $nonce = random_bytes(16);
+        $id = $this->NewRequestId();
+        $this->SetBuffer('MapNonce' . $id, bin2hex($nonce));
+        try {
+            $this->Publish($duid, 'get_map_v1', [], ['security' => ['endpoint' => $endpoint, 'nonce' => bin2hex($nonce)]], $id);
+        } catch (Throwable $e) {
+            $this->SetBuffer('MapNonce' . $id, '');
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+        $deadline = microtime(true) + self::MAP_TIMEOUT_MS / 1000;
+        $result = null;
+        do {
+            $map = $this->GetBuffer('Map' . $id);
+            if ($map !== '') {
+                $result = ['ok' => true, 'map' => $map];
+                break;
+            }
+            $reply = $this->GetBuffer('Reply' . $id);
+            if ($reply !== '') {
+                // an RPC answer instead of a map: usually an error, e.g. no map yet
+                $decoded = json_decode($reply, true);
+                $result = ['ok' => false, 'error' => $decoded['error'] ?? $decoded['result'] ?? 'no map'];
+                break;
+            }
+            IPS_Sleep(50);
+        } while (microtime(true) < $deadline);
+        $this->SetBuffer('Map' . $id, '');
+        $this->SetBuffer('Reply' . $id, '');
+        $this->SetBuffer('MapNonce' . $id, '');
+        return $result ?? ['ok' => false, 'error' => 'timeout'];
+    }
+
+    /** Encrypts and publishes one request; returns its id. */
+    private function Publish(string $duid, string $method, $params, array $extraInner = [], ?int $id = null): int
+    {
         $device = $this->GetDevices()[$duid] ?? null;
         if ($device === null) {
             throw new RuntimeException($this->Translate('Unknown device') . ': ' . $duid);
+        }
+        $user = $this->GetUserData();
+        if ($user === null) {
+            throw new RuntimeException($this->Translate('Not logged in'));
         }
         if (!$this->HasActiveParent()) {
             throw new RuntimeException($this->Translate('MQTT Client is not connected'));
@@ -525,17 +514,15 @@ class RoborockLocalServer extends IPSModule
         $plain = RoborockProtocol::EncodeRpcRequest($id, $method, $params, $ts, $extraInner);
         $frame = RoborockProtocol::EncodeFrame($device['localKey'], RoborockProtocol::RPC_REQUEST, $plain, random_int(100000, 999999), random_int(10000, 99999), $ts);
 
-        $encoding ??= $this->TxEncoding();
         [$mqttUser] = RoborockProtocol::MqttCredentials($user['rriot']['u'], $user['rriot']['s'], $user['rriot']['k']);
-        $topic = RoborockProtocol::RequestTopic($user['rriot']['u'], $mqttUser, $duid);
-        $this->SendDebug('-> ' . $duid . ' [' . self::ENC_NAMES[$encoding] . ']', $plain, 0);
+        $this->SendDebug('-> ' . $duid, $plain, 0);
         $this->SendDataToParent(json_encode([
             'DataID'           => self::MQTT_TX,
             'PacketType'       => 3,
             'QualityOfService' => 0,
             'Retain'           => false,
-            'Topic'            => $topic,
-            'Payload'          => $encoding === self::ENC_HEX ? bin2hex($frame) : mb_convert_encoding($frame, 'UTF-8', 'ISO-8859-1'),
+            'Topic'            => RoborockProtocol::RequestTopic($user['rriot']['u'], $mqttUser, $duid),
+            'Payload'          => mb_convert_encoding($frame, 'UTF-8', 'ISO-8859-1'),
         ], JSON_UNESCAPED_SLASHES));
         return $id;
     }
@@ -543,28 +530,6 @@ class RoborockLocalServer extends IPSModule
     private function NewRequestId(): int
     {
         return random_int(10000, 32767);
-    }
-
-    private function TxEncoding(): int
-    {
-        $mode = $this->ReadPropertyInteger('PayloadEncoding');
-        if ($mode !== self::ENC_AUTO) {
-            return $mode;
-        }
-        return $this->ReadAttributeString('DetectedEncoding') === 'hex' ? self::ENC_HEX : self::ENC_UTF8;
-    }
-
-    private function WaitForReply(int $id, int $timeoutMs): ?array
-    {
-        $raw = $this->WaitForBuffer('Reply' . $id, $timeoutMs);
-        return $raw === null ? null : json_decode($raw, true);
-    }
-
-    private function ReadReply(int $id): ?array
-    {
-        $raw = $this->GetBuffer('Reply' . $id);
-        $this->SetBuffer('Reply' . $id, '');
-        return $raw === '' ? null : json_decode($raw, true);
     }
 
     /** Waits for ReceiveData (another thread) to fill a buffer; empties it again. */
@@ -582,48 +547,30 @@ class RoborockLocalServer extends IPSModule
         return null;
     }
 
-    /** The binary frame from the MQTT payload and how it was encoded, or [null, ''] if no valid frame is found. */
-    private function DetectPayload(string $payload): array
-    {
-        $candidates = [];
-        if ($payload !== '' && strlen($payload) % 2 === 0 && ctype_xdigit($payload)) {
-            $candidates['hex'] = hex2bin($payload);
-        }
-        $candidates['utf8'] = mb_convert_encoding($payload, 'ISO-8859-1', 'UTF-8');
-        $candidates['raw'] = $payload;
-        foreach ($candidates as $encoding => $binary) {
-            if ($binary !== false && RoborockProtocol::HasValidFrame($binary)) {
-                return [$binary, $encoding];
-            }
-        }
-        return [null, ''];
-    }
-
     private function HandleMap(string $duid, string $payload): void
     {
-        $request = json_decode($this->GetBuffer('MapRequest'), true);
-        if (!is_array($request)) {
-            $this->SendDebug('<- ' . $duid . ' map', 'unrequested map, ' . strlen($payload) . ' bytes', 0);
+        if (strlen($payload) < 24) {
             return;
         }
+        // the request id sits in the clear part of the payload; it tells which nonce decrypts the rest
+        $id = ord($payload[16]) | (ord($payload[17]) << 8);
+        $nonce = $this->GetBuffer('MapNonce' . $id);
+        if ($nonce === '') {
+            $this->SendDebug('<- ' . $duid . ' map', 'unrequested map for request ' . $id, 0);
+            return;
+        }
+        $user = $this->GetUserData();
         try {
-            $map = RoborockProtocol::DecodeMapPayload($payload, $request['endpoint'], hex2bin($request['nonce']));
+            $map = RoborockProtocol::DecodeMapPayload($payload, RoborockProtocol::MapEndpoint((string) $user['rriot']['k']), hex2bin($nonce));
         } catch (Throwable $e) {
             $this->SendDebug('<- ' . $duid . ' map', 'decode failed: ' . $e->getMessage(), 0);
             return;
         }
         if ($map === null) {
-            $this->SendDebug('<- ' . $duid . ' map', 'for another endpoint', 0);
             return;
         }
-        $this->SendDebug('<- ' . $duid . ' map', sprintf('request %d, %d bytes', $map['requestId'], strlen($map['data'])), 0);
-        $this->SetBuffer('MapRequest', '');
-        $this->SetBuffer('Map' . $request['id'], json_encode([
-            'payloadSize' => strlen($payload),
-            'size'        => strlen($map['data']),
-            'magic'       => bin2hex(substr($map['data'], 0, 2)) . ' (' . preg_replace('/[^\x20-\x7e]/', '.', substr($map['data'], 0, 2)) . ')',
-            'head'        => bin2hex(substr($map['data'], 0, 32)),
-        ]));
+        $this->SendDebug('<- ' . $duid . ' map', sprintf('request %d, %d bytes', $id, strlen($map['data'])), 0);
+        $this->SetBuffer('Map' . $id, base64_encode($map['data']));
     }
 
     // ================================================================ helpers
@@ -655,18 +602,15 @@ class RoborockLocalServer extends IPSModule
         return preg_replace('/"(token|localKey|[ushk])":"[^"]*"/', '"$1":"***"', $body);
     }
 
-    private function PatchForm(array &$elements, array $options, string $diagnostics): void
+    private function PatchForm(array &$elements, array $options): void
     {
         foreach ($elements as &$element) {
             if (($element['name'] ?? '') === 'TestDevice') {
                 $element['options'] = $options;
                 $element['value'] = $options[0]['value'];
             }
-            if (($element['name'] ?? '') === 'Diagnostics') {
-                $element['caption'] = $diagnostics;
-            }
             if (isset($element['items'])) {
-                $this->PatchForm($element['items'], $options, $diagnostics);
+                $this->PatchForm($element['items'], $options);
             }
         }
     }

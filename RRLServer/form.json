@@ -24,22 +24,6 @@
             "name": "VerifyTLS",
             "type": "CheckBox",
             "caption": "Verify TLS certificates (HTTPS and MQTT)"
-        },
-        {
-            "type": "ExpansionPanel",
-            "caption": "Expert",
-            "items": [
-                {
-                    "name": "PayloadEncoding",
-                    "type": "Select",
-                    "caption": "MQTT payload encoding",
-                    "options": [
-                        { "caption": "Automatic (as received)", "value": 0 },
-                        { "caption": "UTF-8 encoded bytes", "value": 1 },
-                        { "caption": "Hex", "value": 2 }
-                    ]
-                }
-            ]
         }
     ],
     "actions": [
@@ -55,29 +39,13 @@
         },
         {
             "type": "ExpansionPanel",
-            "caption": "Transport test",
-            "expanded": true,
+            "caption": "Send a command",
             "items": [
-                {
-                    "type": "Label",
-                    "name": "Diagnostics",
-                    "caption": ""
-                },
                 {
                     "type": "Select",
                     "name": "TestDevice",
                     "caption": "Device",
                     "options": []
-                },
-                {
-                    "type": "Button",
-                    "caption": "Test get_status (both payload encodings)",
-                    "onClick": "echo RRL_TestStatus($id, $TestDevice);"
-                },
-                {
-                    "type": "Button",
-                    "caption": "Test map",
-                    "onClick": "echo RRL_TestMap($id, $TestDevice);"
                 },
                 {
                     "type": "RowLayout",
@@ -86,7 +54,7 @@
                             "type": "ValidationTextBox",
                             "name": "TestMethod",
                             "caption": "Method",
-                            "value": "get_consumable"
+                            "value": "get_status"
                         },
                         {
                             "type": "ValidationTextBox",

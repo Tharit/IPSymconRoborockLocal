@@ -4,9 +4,9 @@
     "author": "Martin Kleinhans",
     "url": "https://github.com/tharit/IPSymconRoborockLocal",
     "compatibility": {
-        "version": "7.0"
+        "version": "9.1"
     },
-    "version": "0.1",
-    "build": 2,
+    "version": "0.2",
+    "build": 3,
     "date": 1797261003
 }

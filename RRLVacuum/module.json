@@ -1,0 +1,16 @@
+{
+	"id": "{DA6A7943-5F2F-471A-9F55-B22B42FE6255}",
+	"name": "Roborock Local Vacuum",
+	"type": 3,
+	"vendor": "Roborock",
+	"aliases":
+	[
+		"Roborock Local Vacuum",
+		"Roborock S5 Max"
+	],
+	"parentRequirements": ["{055E1B28-D325-41AD-9E34-AFDB11EC9DB7}"],
+	"childRequirements": [],
+	"implemented": ["{23AE496E-C7B9-460E-9956-E2B6D4DDE8D6}"],
+	"prefix": "RRL",
+	"url": "https://github.com/tharit/IPSymconRoborockLocal"
+}

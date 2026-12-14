@@ -1,0 +1,64 @@
+{
+    "elements": [
+        {
+            "name": "Duid",
+            "type": "Select",
+            "caption": "Robot",
+            "options": []
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Refresh",
+            "items": [
+                {
+                    "name": "StatusIntervalActive",
+                    "type": "NumberSpinner",
+                    "caption": "Status while working",
+                    "suffix": "s",
+                    "minimum": 3,
+                    "maximum": 300
+                },
+                {
+                    "name": "StatusIntervalIdle",
+                    "type": "NumberSpinner",
+                    "caption": "Status while idle",
+                    "suffix": "s",
+                    "minimum": 10,
+                    "maximum": 3600
+                },
+                {
+                    "name": "MapIntervalActive",
+                    "type": "NumberSpinner",
+                    "caption": "Map while working",
+                    "suffix": "s",
+                    "minimum": 3,
+                    "maximum": 300
+                }
+            ]
+        }
+    ],
+    "actions": [
+        {
+            "type": "Button",
+            "caption": "Refresh everything",
+            "onClick": "IPS_RequestAction($id, 'Tile', '{\"cmd\":\"refresh\"}');"
+        },
+        {
+            "type": "Button",
+            "caption": "Show rooms",
+            "onClick": "echo json_encode(RRL_GetRooms($id), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);"
+        }
+    ],
+    "status": [
+        {
+            "code": 102,
+            "icon": "active",
+            "caption": "Configured"
+        },
+        {
+            "code": 104,
+            "icon": "inactive",
+            "caption": "Select a robot"
+        }
+    ]
+}
