@@ -456,6 +456,11 @@
 
         function handleMessage(data) {
             const msg = typeof data === 'string' ? JSON.parse(data) : data;
+            // another map: selections, zones and target belong to the old one
+            if (msg.status && S.status.mapFlag !== undefined && msg.status.mapFlag !== S.status.mapFlag) {
+                S.selected = []; S.zones = []; S.target = null;
+            }
+            if (msg.mapError && S.map) toast(msg.mapError, true);
             for (const key of ['status', 'rooms', 'maps', 'consumables', 'roomModes', 'options', 'mapError']) {
                 if (msg[key] !== undefined) S[key] = msg[key];
             }

@@ -392,9 +392,38 @@ class RoborockLocalVacuum extends IPSModule
     /** Loads a saved map (flag from GetMaps). The robot needs a few seconds; map and rooms follow. */
     public function LoadMap(int $MapFlag): bool
     {
+        $map = json_decode($this->GetBuffer('Map'), true);
         $this->Command('load_multi_map', [$MapFlag], 20000);
+        // the robot reports the new map flag before it serves the new map: fetch until the map really changed
+        $this->SetBuffer('MapSwitch', json_encode(['grid' => md5($map['grid'] ?? ''), 'until' => time() + 40]));
         $this->SetTimerInterval('LoadTimer', 3000);
         return true;
+    }
+
+    /** One step after LoadMap: fetch the map; again in 3 s while it is still the old one. */
+    private function FollowMapSwitch(array $switch): void
+    {
+        $this->UpdateStatus();
+        $this->UpdateMap();
+        $map = json_decode($this->GetBuffer('Map'), true);
+        $unchanged = md5($map['grid'] ?? '') === $switch['grid'];
+        if ($unchanged && time() < $switch['until']) {
+            $this->SendDebug('LoadMap', 'robot still serves the previous map, retrying', 0);
+            $this->SetTimerInterval('LoadTimer', 3000);
+            return;
+        }
+        $this->SetBuffer('MapSwitch', '');
+        if ($unchanged) {
+            $this->Tile(['toast' => ['text' => 'The robot still shows the previous map', 'error' => true]]);
+        }
+        foreach (['GetMaps', 'GetRoomSettings'] as $step) {
+            try {
+                $this->$step();
+            } catch (Throwable $e) {
+                $this->SendDebug($step, $e->getMessage(), 0);
+            }
+        }
+        $this->UpdateRooms();
     }
 
     /** Fan power for the next clean: 101 quiet, 102 balanced, 103 turbo, 104 max, 105 off, 106 per room. */
@@ -496,7 +525,12 @@ class RoborockLocalVacuum extends IPSModule
                 return;
             case 'TimerLoad':
                 $this->SetTimerInterval('LoadTimer', 0);
-                $this->LoadAll();
+                $switch = json_decode($this->GetBuffer('MapSwitch'), true);
+                if (is_array($switch)) {
+                    $this->FollowMapSwitch($switch);
+                } else {
+                    $this->LoadAll();
+                }
                 return;
             case 'FanPower':
                 $this->SetFanPower((int) $Value);

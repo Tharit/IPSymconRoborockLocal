@@ -136,7 +136,8 @@
             "no water tank": "kein Wassertank",
             "No rooms": "Keine Räume",
             "Loading map": "Karte wird geladen",
-            "Reset": "Zurückgesetzt"
+            "Reset": "Zurückgesetzt",
+            "The robot still shows the previous map": "Der Roboter zeigt noch die vorherige Karte"
         }
     }
 }
