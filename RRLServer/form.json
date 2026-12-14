@@ -1,0 +1,124 @@
+{
+    "elements": [
+        {
+            "type": "Label",
+            "caption": "Connection to a local_roborock_server. Email and PIN are the server's protocol_login_email and protocol_login_pin."
+        },
+        {
+            "name": "ServerURL",
+            "type": "ValidationTextBox",
+            "caption": "Server URL (e.g. https://api-roborock.example.com:555)",
+            "width": "500px"
+        },
+        {
+            "name": "Email",
+            "type": "ValidationTextBox",
+            "caption": "Email"
+        },
+        {
+            "name": "PIN",
+            "type": "PasswordTextBox",
+            "caption": "PIN"
+        },
+        {
+            "name": "VerifyTLS",
+            "type": "CheckBox",
+            "caption": "Verify TLS certificates (HTTPS and MQTT)"
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Expert",
+            "items": [
+                {
+                    "name": "PayloadEncoding",
+                    "type": "Select",
+                    "caption": "MQTT payload encoding",
+                    "options": [
+                        { "caption": "Automatic (as received)", "value": 0 },
+                        { "caption": "UTF-8 encoded bytes", "value": 1 },
+                        { "caption": "Hex", "value": 2 }
+                    ]
+                }
+            ]
+        }
+    ],
+    "actions": [
+        {
+            "type": "Button",
+            "caption": "Log in and fetch devices",
+            "onClick": "echo RRL_Login($id);"
+        },
+        {
+            "type": "Button",
+            "caption": "Show MQTT parent configuration",
+            "onClick": "echo RRL_ShowParentConfiguration($id);"
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Transport test",
+            "expanded": true,
+            "items": [
+                {
+                    "type": "Label",
+                    "name": "Diagnostics",
+                    "caption": ""
+                },
+                {
+                    "type": "Select",
+                    "name": "TestDevice",
+                    "caption": "Device",
+                    "options": []
+                },
+                {
+                    "type": "Button",
+                    "caption": "Test get_status (both payload encodings)",
+                    "onClick": "echo RRL_TestStatus($id, $TestDevice);"
+                },
+                {
+                    "type": "Button",
+                    "caption": "Test map",
+                    "onClick": "echo RRL_TestMap($id, $TestDevice);"
+                },
+                {
+                    "type": "RowLayout",
+                    "items": [
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "TestMethod",
+                            "caption": "Method",
+                            "value": "get_consumable"
+                        },
+                        {
+                            "type": "ValidationTextBox",
+                            "name": "TestParams",
+                            "caption": "Params (JSON)",
+                            "value": "[]"
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Send",
+                            "onClick": "echo RRL_SendCommand($id, $TestDevice, $TestMethod, $TestParams);"
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "status": [
+        {
+            "code": 102,
+            "icon": "active",
+            "caption": "Logged in"
+        },
+        {
+            "code": 104,
+            "icon": "inactive",
+            "caption": "Server URL, email and PIN are required"
+        },
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "Login failed (see debug)"
+        }
+    ]
+}

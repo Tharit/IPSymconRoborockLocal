@@ -1,0 +1,15 @@
+{
+	"id": "{73312500-F1F9-46B2-A062-62AB55B0AFA7}",
+	"name": "Roborock Local Server",
+	"type": 2,
+	"vendor": "Roborock",
+	"aliases":
+	[
+		"Roborock Local Server"
+	],
+	"parentRequirements": ["{043EA491-0325-4ADD-8FC2-A30C8EEB4D3F}"],
+	"childRequirements": ["{23AE496E-C7B9-460E-9956-E2B6D4DDE8D6}"],
+	"implemented": ["{7F7632D9-FA40-4F38-8DEA-C83CD4325A32}", "{055E1B28-D325-41AD-9E34-AFDB11EC9DB7}"],
+	"prefix": "RRL",
+	"url": "https://github.com/tharit/IPSymconRoborockLocal"
+}

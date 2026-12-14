@@ -1,0 +1,12 @@
+{
+    "id": "{1C94E073-734F-4987-90B0-5649EAC7FE6C}",
+    "name": "Roborock Local",
+    "author": "Martin Kleinhans",
+    "url": "https://github.com/tharit/IPSymconRoborockLocal",
+    "compatibility": {
+        "version": "7.0"
+    },
+    "version": "0.1",
+    "build": 1,
+    "date": 1797261003
+}
