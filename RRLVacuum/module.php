@@ -171,25 +171,34 @@ class RoborockLocalVacuum extends IPSModule
     public function UpdateMap(): bool
     {
         $reply = json_decode((string) $this->SendDataToParent(json_encode(['DataID' => self::TO_PARENT, 'Function' => 'Map', 'Duid' => $this->ReadPropertyString('Duid')])), true);
+        $this->SetBuffer('MapAttempt', (string) time());
         if (!($reply['ok'] ?? false)) {
-            $this->SendDebug('Map', 'failed: ' . json_encode($reply['error'] ?? null), 0);
-            return false;
+            return $this->MapFailed('Map request failed: ' . (is_array($reply) ? json_encode($reply['error'] ?? null) : 'no answer from the server instance'));
         }
         try {
             $map = RoborockMap::Parse(base64_decode($reply['map']));
         } catch (Throwable $e) {
-            $this->SendDebug('Map', 'parse failed: ' . $e->getMessage(), 0);
-            return false;
+            return $this->MapFailed('Map could not be read: ' . $e->getMessage());
         }
-        $this->SendDebug('Map', sprintf('%dx%d, %d segments, %d path points', $map['w'], $map['h'], count($map['segments']), count($map['path']) / 2), 0);
+        $json = json_encode($map);
+        $this->SendDebug('Map', sprintf('%dx%d, %d segments, %d path points, %d bytes to the tile', $map['w'], $map['h'], count($map['segments']), count($map['path']) / 2, strlen($json)), 0);
         $previous = json_decode($this->GetBuffer('Map'), true);
-        $this->SetBuffer('Map', json_encode($map));
-        $this->Tile(['map' => $map]);
+        $this->SetBuffer('Map', $json);
+        $this->SetBuffer('MapError', '');
+        $this->Tile(['map' => $map, 'mapError' => '']);
         // new segments: the rooms changed (other map, or the robot split a room)
         if (!is_array($previous) || $previous['segments'] !== $map['segments']) {
             $this->UpdateRooms();
         }
         return true;
+    }
+
+    private function MapFailed(string $error): bool
+    {
+        $this->SendDebug('Map', $error, 0);
+        $this->SetBuffer('MapError', $error);
+        $this->Tile(['mapError' => $error]);
+        return false;
     }
 
     /** Re-reads the robot's room table and the room names. */
@@ -666,6 +675,11 @@ class RoborockLocalVacuum extends IPSModule
         if ($wasActive && !$active) {
             $followUp['consumables'] = true;
         }
+        if ($this->GetBuffer('Map') === '' && time() - (int) $this->GetBuffer('MapAttempt') >= 60) {
+            // nothing loaded yet, e.g. the first load found the robot asleep
+            $this->SetBuffer('MapAttempt', (string) time());
+            $followUp += ['map' => true, 'maps' => true, 'consumables' => true];
+        }
         if (count($followUp) > 0) {
             $this->SetBuffer('FollowUp', json_encode($followUp));
             $this->SetTimerInterval('FollowUpTimer', 200);
@@ -839,6 +853,7 @@ class RoborockLocalVacuum extends IPSModule
         return [
             'status'      => $this->TileStatus($status),
             'map'         => $decode('Map'),
+            'mapError'    => $this->GetBuffer('MapError'),
             'rooms'       => $decode('Rooms') ?? [],
             'maps'        => $decode('Maps') ?? [],
             'consumables' => $decode('Consumables') ?? [],

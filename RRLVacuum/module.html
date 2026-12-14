@@ -446,7 +446,7 @@
         const send = (cmd, args = {}) => requestAction('Tile', JSON.stringify(Object.assign({ cmd }, args)));
 
         const S = {
-            status: {}, map: null, rooms: [], maps: [], consumables: [], roomModes: [], options: { fan: [], water: [] },
+            status: {}, map: null, mapError: '', rooms: [], maps: [], consumables: [], roomModes: [], options: { fan: [], water: [] },
             mode: 'full', selected: [], zones: [], target: null, repeat: 1, sheet: null,
             cells: null, labels: new Map(), bounds: null, base: null, baseKey: '',
             view: { scale: 1, ox: 0, oy: 0, fitted: true }, mapKey: '',
@@ -456,7 +456,7 @@
 
         function handleMessage(data) {
             const msg = typeof data === 'string' ? JSON.parse(data) : data;
-            for (const key of ['status', 'rooms', 'maps', 'consumables', 'roomModes', 'options']) {
+            for (const key of ['status', 'rooms', 'maps', 'consumables', 'roomModes', 'options', 'mapError']) {
                 if (msg[key] !== undefined) S[key] = msg[key];
             }
             if (msg.map !== undefined) setMap(msg.map);
@@ -682,7 +682,7 @@
             ctx.clearRect(0, 0, W, H);
             const msg = $('message');
             if (!S.map || !S.cells) {
-                msg.textContent = S.status.online === false ? t('Robot is offline') : t('Loading map …');
+                msg.textContent = S.status.online === false ? t('Robot is offline') : S.mapError ? S.mapError : t('Loading map …');
                 return;
             }
             msg.textContent = '';
