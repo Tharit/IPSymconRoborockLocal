@@ -465,6 +465,7 @@
                 if (msg[key] !== undefined) S[key] = msg[key];
             }
             if (msg.map !== undefined) setMap(msg.map);
+            if (msg.ui !== undefined) restoreUi(msg.ui);
             if (msg.rooms !== undefined) {
                 const ids = new Set(S.rooms.map((r) => r.id));
                 S.selected = S.selected.filter((id) => ids.has(id));
@@ -946,6 +947,7 @@
                 return;
             }
             if (!gesture.moved && Date.now() - gesture.t < 600) tap(gesture.sx, gesture.sy, gesture);
+            if (gesture.moved && (gesture.kind === 'move' || gesture.kind === 'resize')) saveUi();
             gesture = null;
         }
         canvas.addEventListener('pointerup', endPointer);
@@ -997,6 +999,48 @@
             return roomOf(S.cells[cy * S.map.w + cx]);
         }
 
+        // ------------------------------------------------------------------ remembered controls
+
+        /*
+         * Mode, repetitions, rooms, zones and target are kept by the module (an attribute), so every client opens
+         * the tile as it was left. Rooms, zones and target only on the map they were made on.
+         */
+        let uiReady = false, uiSaved = '', uiTimer = null;
+
+        function uiState() {
+            return {
+                mode: S.mode, repeat: S.repeat, mapFlag: S.status.mapFlag ?? null,
+                selected: S.selected, zones: S.zones.map((z) => z.map(Math.round)),
+                target: S.target ? S.target.map(Math.round) : null,
+            };
+        }
+
+        function restoreUi(ui) {
+            if (ui && typeof ui === 'object') {
+                if (['full', 'rooms', 'zones', 'goto'].includes(ui.mode)) S.mode = ui.mode;
+                if ([1, 2, 3].includes(ui.repeat)) S.repeat = ui.repeat;
+                if (ui.mapFlag === (S.status.mapFlag ?? null)) {
+                    S.selected = Array.isArray(ui.selected) ? ui.selected : [];
+                    S.zones = Array.isArray(ui.zones) ? ui.zones : [];
+                    S.target = Array.isArray(ui.target) ? ui.target : null;
+                }
+            }
+            uiSaved = JSON.stringify(uiState());
+            uiReady = true;
+        }
+
+        /** Sends the controls to the module half a second after the last change, if they changed. */
+        function saveUi() {
+            if (!uiReady) return;
+            clearTimeout(uiTimer);
+            uiTimer = setTimeout(() => {
+                const json = JSON.stringify(uiState());
+                if (json === uiSaved) return;
+                uiSaved = json;
+                send('saveUi', { ui: JSON.parse(json) });
+            }, 500);
+        }
+
         // ------------------------------------------------------------------ panels
 
         const idle = () => S.status.online !== false && !S.status.active && !S.status.paused;
@@ -1007,6 +1051,7 @@
         }
 
         function renderUi() {
+            saveUi();
             const st = S.status;
             document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
             document.querySelectorAll('[title]').forEach((el) => {

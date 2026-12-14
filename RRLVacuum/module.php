@@ -73,6 +73,8 @@ class RoborockLocalVacuum extends IPSModule
         // fan power and water level to return to when per-room settings are switched off
         $this->RegisterAttributeInteger('ManualFanPower', 102);
         $this->RegisterAttributeInteger('ManualWaterLevel', 201);
+        // the tile's controls as last left: mode, repetitions, rooms, zones, target (see module.html)
+        $this->RegisterAttributeString('TileControls', '{}');
 
         $this->RegisterTimer('StatusTimer', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'TimerStatus\', 0);');
         $this->RegisterTimer('MapTimer', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'TimerMap\', 0);');
@@ -569,7 +571,9 @@ class RoborockLocalVacuum extends IPSModule
 
     private function TileAction(array $action): void
     {
-        $this->SendDebug('Tile', json_encode($action), 0);
+        if (($action['cmd'] ?? '') !== 'saveUi') {
+            $this->SendDebug('Tile', json_encode($action), 0);
+        }
         try {
             switch ($action['cmd'] ?? '') {
                 case 'start':
@@ -625,6 +629,9 @@ class RoborockLocalVacuum extends IPSModule
                     $this->ResetConsumable((string) $action['key']);
                     $this->Tile(['toast' => ['text' => 'Reset']]);
                     break;
+                case 'saveUi':
+                    $this->SaveTileControls($action['ui'] ?? []);
+                    break;
                 case 'refresh':
                     $this->LoadAll();
                     break;
@@ -632,6 +639,33 @@ class RoborockLocalVacuum extends IPSModule
         } catch (Throwable $e) {
             $this->SendDebug('Tile', 'failed: ' . $e->getMessage(), 0);
             $this->Tile(['toast' => ['text' => $e->getMessage(), 'error' => true]]);
+        }
+    }
+
+    /** Keeps the tile's controls; only well-formed values. */
+    private function SaveTileControls($ui): void
+    {
+        if (!is_array($ui)) {
+            return;
+        }
+        $ints = static fn ($list, int $n) => is_array($list) && count($list) === $n ? array_map('intval', array_values($list)) : null;
+        $zones = [];
+        foreach (is_array($ui['zones'] ?? null) ? array_slice($ui['zones'], 0, 10) : [] as $zone) {
+            if (($zone = $ints($zone, 4)) !== null) {
+                $zones[] = $zone;
+            }
+        }
+        $controls = [
+            'mode'     => in_array($ui['mode'] ?? '', ['full', 'rooms', 'zones', 'goto'], true) ? $ui['mode'] : 'full',
+            'repeat'   => max(1, min(3, (int) ($ui['repeat'] ?? 1))),
+            'mapFlag'  => isset($ui['mapFlag']) ? (int) $ui['mapFlag'] : null,
+            'selected' => is_array($ui['selected'] ?? null) ? array_values(array_map('intval', array_slice($ui['selected'], 0, 32))) : [],
+            'zones'    => $zones,
+            'target'   => $ints($ui['target'] ?? null, 2),
+        ];
+        $json = json_encode($controls);
+        if ($json !== $this->ReadAttributeString('TileControls')) {
+            $this->WriteAttributeString('TileControls', $json);
         }
     }
 
@@ -888,6 +922,7 @@ class RoborockLocalVacuum extends IPSModule
             'status'      => $this->TileStatus($status),
             'map'         => $decode('Map'),
             'mapError'    => $this->GetBuffer('MapError'),
+            'ui'          => json_decode($this->ReadAttributeString('TileControls'), true) ?: new stdClass(),
             'rooms'       => $decode('Rooms') ?? [],
             'maps'        => $decode('Maps') ?? [],
             'consumables' => $decode('Consumables') ?? [],
