@@ -41,6 +41,7 @@ The vacuum instance has its own tile (HTML SDK, also full screen):
 ## Variables
 
 Online, state, battery, error (text and code), cleaning job running, cleaning time and area of the current job,
+totals since the robot was set up (cleaning time, area, number of cleanings; refreshed when a job ends),
 fan power and water level (switchable), and per consumable (main brush, side brush, filter, sensors) the life left in %
 and in hours.
 
@@ -58,6 +59,7 @@ it works and every 60 s while idle. The map refreshes every 8 s while it works. 
 | `RRL_CleanZones(int $id, array $Zones, int $Repeat)` | Cleans rectangles `[[x1, y1, x2, y2], ...]` in robot millimetres |
 | `RRL_GoTo(int $id, int $X, int $Y)` | Sends the robot to a point (robot millimetres) |
 | `RRL_Start`, `RRL_Pause`, `RRL_Resume`, `RRL_Stop`, `RRL_ReturnHome`, `RRL_Locate` | |
+| `RRL_GetCleanSummary(int $id): array` | Totals since setup: `['time' => s, 'area' => m², 'count' => n]` |
 | `RRL_GetConsumables(int $id): array` | Life left per part |
 | `RRL_ResetConsumable(int $id, string $Consumable)` | `main_brush_work_time`, `side_brush_work_time`, `filter_work_time`, `sensor_dirty_time` |
 | `RRL_GetMaps(int $id): array`, `RRL_LoadMap(int $id, int $MapFlag)` | Saved maps, switch the map |

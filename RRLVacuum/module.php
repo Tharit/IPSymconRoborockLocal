@@ -388,6 +388,30 @@ class RoborockLocalVacuum extends IPSModule
         return $list;
     }
 
+    /**
+     * Totals since the robot was set up: ['time' => seconds, 'area' => m², 'count' => cleaning runs]. They only grow,
+     * so differences between two readings give e.g. the cleaning since the dust bin was last emptied.
+     */
+    public function GetCleanSummary(): array
+    {
+        $result = $this->Command('get_clean_summary');
+        if (is_array($result) && array_is_list($result) && count($result) >= 3 && !is_array($result[0])) {
+            // older firmware: [time, area, count, [record ids]]
+            [$time, $area, $count] = $result;
+        } else {
+            $data = isset($result[0]) && is_array($result[0]) ? $result[0] : $result;
+            if (!is_array($data) || !isset($data['clean_time'], $data['clean_area'], $data['clean_count'])) {
+                throw new RuntimeException($this->Translate('Unexpected answer') . ': ' . json_encode($result));
+            }
+            [$time, $area, $count] = [$data['clean_time'], $data['clean_area'], $data['clean_count']];
+        }
+        $summary = ['time' => (int) $time, 'area' => round((int) $area / 1000000, 1), 'count' => (int) $count];
+        $this->SetValueIfChanged('TotalCleanTime', round($summary['time'] / 3600, 1));
+        $this->SetValueIfChanged('TotalCleanArea', $summary['area']);
+        $this->SetValueIfChanged('TotalCleanCount', $summary['count']);
+        return $summary;
+    }
+
     /** Resets a consumable after replacing it: main_brush_work_time, side_brush_work_time, filter_work_time or sensor_dirty_time. */
     public function ResetConsumable(string $Consumable): bool
     {
@@ -707,7 +731,7 @@ class RoborockLocalVacuum extends IPSModule
             $this->SetTimerInterval('StatusTimer', $this->ReadPropertyInteger('StatusIntervalIdle') * 1000);
             return;
         }
-        foreach (['GetMaps', 'GetConsumables', 'GetRoomSettings'] as $step) {
+        foreach (['GetMaps', 'GetConsumables', 'GetCleanSummary', 'GetRoomSettings'] as $step) {
             try {
                 $this->$step();
             } catch (Throwable $e) {
@@ -768,11 +792,16 @@ class RoborockLocalVacuum extends IPSModule
         }
         if ($wasActive && !$active) {
             $followUp['consumables'] = true;
+            $followUp['summary'] = true;
+        }
+        if ((int) ($previous['in_cleaning'] ?? 0) !== 0 && (int) ($status['in_cleaning'] ?? 0) === 0) {
+            // a job ended, also one that was paused and then stopped
+            $followUp['summary'] = true;
         }
         if ($this->GetBuffer('Map') === '' && time() - (int) $this->GetBuffer('MapAttempt') >= 60) {
             // nothing loaded yet, e.g. the first load found the robot asleep
             $this->SetBuffer('MapAttempt', (string) time());
-            $followUp += ['map' => true, 'maps' => true, 'consumables' => true];
+            $followUp += ['map' => true, 'maps' => true, 'consumables' => true, 'summary' => true];
         }
         if (count($followUp) > 0) {
             $this->SetBuffer('FollowUp', json_encode($followUp));
@@ -785,7 +814,7 @@ class RoborockLocalVacuum extends IPSModule
         $this->SetTimerInterval('FollowUpTimer', 0);
         $followUp = json_decode($this->GetBuffer('FollowUp'), true) ?: [];
         $this->SetBuffer('FollowUp', '');
-        foreach (['maps' => 'GetMaps', 'consumables' => 'GetConsumables'] as $key => $step) {
+        foreach (['maps' => 'GetMaps', 'consumables' => 'GetConsumables', 'summary' => 'GetCleanSummary'] as $key => $step) {
             if (!empty($followUp[$key])) {
                 try {
                     $this->$step();
@@ -976,6 +1005,10 @@ class RoborockLocalVacuum extends IPSModule
         $this->RegisterVariableBoolean('InCleaning', $this->Translate('Cleaning job running'), '~Switch', 6);
         $this->RegisterVariableInteger('CleanTime', $this->Translate('Cleaning time'), $this->ValuePresentation(' min', 0), 7);
         $this->RegisterVariableFloat('CleanArea', $this->Translate('Cleaned area'), $this->ValuePresentation(' m²', 1), 8);
+        // totals since the robot was set up (get_clean_summary)
+        $this->RegisterVariableFloat('TotalCleanTime', $this->Translate('Total cleaning time'), $this->ValuePresentation(' h', 1), 12);
+        $this->RegisterVariableFloat('TotalCleanArea', $this->Translate('Total cleaned area'), $this->ValuePresentation(' m²', 1), 13);
+        $this->RegisterVariableInteger('TotalCleanCount', $this->Translate('Number of cleanings'), $this->ValuePresentation('', 0), 14);
 
         $fan = [];
         foreach (self::FAN_POWERS as $value => $caption) {
