@@ -677,7 +677,7 @@ class RoborockLocalVacuum extends IPSModule
                     break;
                 case 'resetConsumable':
                     $this->ResetConsumable((string) $action['key']);
-                    $this->Tile(['toast' => ['text' => 'Reset']]);
+                    $this->Tile(['toast' => ['text' => 'Counter reset']]);
                     break;
                 case 'saveUi':
                     $this->SaveTileControls($action['ui'] ?? []);

@@ -217,6 +217,14 @@
             flex: 0 1 auto;
         }
 
+        /* the map choice floats over the top left corner of the map (only with more than one map) */
+        #mapSelect {
+            position: absolute;
+            left: var(--margin-side, 8px);
+            background: var(--card-color);
+            border: 1px solid var(--line-color);
+        }
+
         select option {
             color: initial;
         }
@@ -270,7 +278,7 @@
         }
 
         .narrow select {
-            max-width: 30vw;
+            max-width: 50vw;
         }
 
         .narrow .battery i {
@@ -411,7 +419,6 @@
                     <span id="stateText" class="text"></span>
                     <span id="battery" class="battery"></span>
                 </div>
-                <select id="mapSelect" class="hidden" title="Map"></select>
                 <button id="btnLocate" class="icon" title="Locate"><i class="fa-light fa-bullhorn"></i></button>
                 <button id="btnSettings" class="icon" title="Cleaning settings"><i class="fa-light fa-sliders"></i></button>
                 <button id="btnConsumables" class="icon" title="Consumables"><i class="fa-light fa-screwdriver-wrench"></i></button>
@@ -443,6 +450,8 @@
                 </div>
             </div>
         </div>
+
+        <select id="mapSelect" class="hidden" title="Map"></select>
 
         <div id="toast"></div>
 
@@ -1108,6 +1117,7 @@
             // maps
             const sel = $('mapSelect');
             sel.classList.toggle('hidden', S.maps.length < 2);
+            sel.style.top = `${insets().top + 8}px`;
             const options = S.maps.map((m) => `<option value="${m.flag}"${m.flag === st.mapFlag ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
             if (sel.dataset.options !== options) { sel.innerHTML = options; sel.dataset.options = options; }
             sel.disabled = !idle();
@@ -1137,7 +1147,7 @@
             if (S.mode === 'full') {
                 hint = t('Clean everything');
             } else if (S.mode === 'rooms') {
-                hint = S.selected.length ? S.selected.map((id) => roomName(id)).join(' → ') : t('Tap rooms on the map');
+                hint = S.selected.length ? `${S.selected.length} ${t(S.selected.length === 1 ? 'room' : 'rooms')}` : t('Tap rooms on the map');
                 ready = ready && S.selected.length > 0;
             } else if (S.mode === 'zones') {
                 hint = S.zones.length ? `${S.zones.length} ${t(S.zones.length === 1 ? 'zone' : 'zones')}` : t('Add a zone with +');
@@ -1192,7 +1202,7 @@
                             <div>${esc(t(c.name))} <span class="sub">${c.percent}% · ${c.hoursLeft} ${t('h left')}</span></div>
                             <div class="bar-track"><div class="bar-fill${c.percent <= 10 ? ' low' : ''}" style="width:${c.percent}%"></div></div>
                         </div>
-                        <button class="chip" data-reset="${c.key}">${t('Replaced')}</button>
+                        <button class="chip" data-reset="${c.key}">${t('Reset')}</button>
                     </div>`).join('');
                 body.querySelectorAll('[data-reset]').forEach((b) => b.addEventListener('click', () => {
                     if (b.dataset.armed) {
@@ -1291,6 +1301,7 @@
 
         function layout() {
             $('app').classList.toggle('narrow', window.innerWidth < 420);
+            $('mapSelect').style.top = `${insets().top + 8}px`;
             draw();
         }
         window.addEventListener('resize', layout);

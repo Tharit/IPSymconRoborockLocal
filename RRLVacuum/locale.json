@@ -127,13 +127,14 @@
             "Tap rooms on the map": "Räume auf der Karte antippen",
             "zone": "Zone",
             "zones": "Zonen",
+            "room": "Raum",
+            "rooms": "Räume",
             "Add a zone with +": "Zone mit + hinzufügen",
             "Target set": "Ziel gesetzt",
             "Tap the map where the robot should go": "Auf der Karte antippen, wohin der Roboter fahren soll",
             "Go": "Los",
             "Loading …": "Wird geladen …",
             "h left": "h übrig",
-            "Replaced": "Ersetzt",
             "Confirm reset": "Zurücksetzen bestätigen",
             "Same for all rooms": "Für alle Räume gleich",
             "Suction": "Saugleistung",
@@ -141,7 +142,8 @@
             "no water tank": "kein Wassertank",
             "No rooms": "Keine Räume",
             "Loading map": "Karte wird geladen",
-            "Reset": "Zurückgesetzt",
+            "Reset": "Zurücksetzen",
+            "Counter reset": "Zähler zurückgesetzt",
             "The robot still shows the previous map": "Der Roboter zeigt noch die vorherige Karte"
         }
     }
