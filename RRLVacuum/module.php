@@ -738,7 +738,10 @@ class RoborockLocalVacuum extends IPSModule
                 $this->SendDebug($step, $e->getMessage(), 0);
             }
         }
-        if (!$this->UpdateMap()) {
+        $segments = json_decode($this->GetBuffer('Map'), true)['segments'] ?? null;
+        $this->UpdateMap();
+        // UpdateMap re-reads the rooms only when the segments changed; names can change on their own
+        if ((json_decode($this->GetBuffer('Map'), true)['segments'] ?? null) === $segments) {
             $this->UpdateRooms();
         }
     }

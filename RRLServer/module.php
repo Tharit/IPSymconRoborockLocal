@@ -171,6 +171,15 @@ class RoborockLocalServer extends IPSModule
                 }
                 return json_encode($devices);
             case 'Rooms':
+                // names given in the app after the login land on the server: read them again, at most every 10 s
+                if (time() - (int) $this->GetBuffer('HomeFetched') >= 10) {
+                    $this->SetBuffer('HomeFetched', (string) time());
+                    try {
+                        $this->FetchHome();
+                    } catch (Throwable $e) {
+                        $this->SendDebug('Home', 'room names not refreshed: ' . $e->getMessage(), 0);
+                    }
+                }
                 return $this->ReadAttributeString('Rooms');
         }
         return json_encode(['ok' => false, 'error' => 'unknown function']);
