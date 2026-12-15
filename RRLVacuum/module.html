@@ -45,26 +45,43 @@
             cursor: crosshair;
         }
 
-        .bar {
-            position: absolute;
-            left: var(--margin-side, 8px);
-            right: var(--margin-side, 8px);
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            pointer-events: none;
+        /*
+         * Flat, like the other tiles: header and footer sit on the tile's own background, separated from the map
+         * by hairlines. No shadows, no floating panels. The map scrolls underneath them.
+         */
+        :root {
+            --line-color: color-mix(in srgb, var(--content-color) 16%, transparent);
+            --muted-opacity: 0.65;
         }
 
-        .bar>* {
-            pointer-events: auto;
+        .bar {
+            position: absolute;
+            left: 0;
+            right: 0;
+            padding: 0 var(--margin-side, 8px);
+            background: var(--card-color);
+            display: flex;
+            flex-direction: column;
         }
 
         #top {
-            top: var(--margin-top, 8px);
+            top: 0;
+            padding-top: var(--margin-top, 4px);
+        }
+
+        #top .panel {
+            border-bottom: 1px solid var(--line-color);
+            padding: 4px 0 6px;
         }
 
         #bottom {
-            bottom: var(--margin-bottom, 8px);
+            bottom: 0;
+            padding-bottom: var(--margin-bottom, 8px);
+        }
+
+        #bottom .panel {
+            border-top: 1px solid var(--line-color);
+            padding-top: 4px;
         }
 
         .row {
@@ -74,29 +91,24 @@
             min-width: 0;
         }
 
-        .panel {
-            background: color-mix(in srgb, var(--card-color) 82%, transparent);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
-            border-radius: 12px;
-            padding: 6px;
-            box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
-        }
-
         .status {
             display: flex;
             align-items: center;
             gap: 8px;
-            min-width: 0;
-            flex: 1 1 auto;
-            padding: 2px 6px;
+            min-width: 72px;
+            flex: 1 1 0;
+            padding: 2px 0;
         }
 
+        /* the state as section title: bold capitals, like the headers of the other tiles */
         .status .text {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
             min-width: 0;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
         }
 
         .status .text.error {
@@ -128,7 +140,7 @@
 
         .battery {
             white-space: nowrap;
-            opacity: 0.85;
+            opacity: var(--muted-opacity);
             flex: 0 0 auto;
         }
 
@@ -195,35 +207,44 @@
         select {
             font: inherit;
             color: inherit;
-            background: transparent;
-            border: 1px solid color-mix(in srgb, var(--content-color) 30%, transparent);
-            border-radius: 8px;
+            background: color-mix(in srgb, var(--content-color) 7%, transparent);
+            border: none;
+            border-radius: 6px;
             padding: 4px 6px;
             min-height: 30px;
+            min-width: 0;
             max-width: 40vw;
+            flex: 0 1 auto;
         }
 
         select option {
             color: initial;
         }
 
+        /* modes as flat tabs: the chosen one in the accent colour, underlined */
         .modes {
             display: flex;
             gap: 2px;
-            background: color-mix(in srgb, var(--content-color) 8%, transparent);
-            border-radius: 10px;
-            padding: 2px;
         }
 
         .modes button {
             flex: 1 1 0;
             min-width: 0;
             padding: 4px 6px;
+            border-radius: 0;
+            border-bottom: 2px solid transparent;
+            opacity: var(--muted-opacity);
         }
 
         .modes button.on {
-            background: var(--accent-color);
-            color: var(--on-accent-color, #fff);
+            color: var(--accent-color);
+            border-bottom-color: var(--accent-color);
+            opacity: 1;
+        }
+
+        .modes button:not(:disabled):hover {
+            background: transparent;
+            opacity: 1;
         }
 
         .hint {
@@ -232,7 +253,6 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            padding-left: 4px;
             opacity: 0.85;
         }
 
@@ -251,6 +271,10 @@
 
         .narrow select {
             max-width: 30vw;
+        }
+
+        .narrow .battery i {
+            display: none;
         }
 
         #message {
@@ -306,9 +330,9 @@
             overflow-y: auto;
             margin: 8px;
             background: var(--card-color);
+            border: 1px solid var(--line-color);
             border-radius: 14px;
             padding: 10px 14px 14px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
         }
 
         .sheet-head {
@@ -339,7 +363,7 @@
             align-items: center;
             gap: 10px;
             padding: 8px 0;
-            border-bottom: 1px solid color-mix(in srgb, var(--content-color) 10%, transparent);
+            border-bottom: 1px solid var(--line-color);
         }
 
         .item:last-child {
@@ -402,7 +426,7 @@
                     <button data-mode="zones"><i class="fa-light fa-vector-square"></i><span class="label" data-t="Zones"></span></button>
                     <button data-mode="goto"><i class="fa-light fa-location-dot"></i><span class="label" data-t="Go to"></span></button>
                 </div>
-                <div class="row" style="margin-top: 6px;">
+                <div class="row" style="margin-top: 4px;">
                     <div id="hint" class="hint"></div>
                     <button id="btnAddZone" class="icon" title="Add zone"><i class="fa-light fa-plus"></i></button>
                     <button id="btnRepeat" class="chip" title="Repetitions">1×</button>
@@ -579,7 +603,7 @@
             const top = $('top').getBoundingClientRect();
             const bottom = $('bottom').getBoundingClientRect();
             const h = window.innerHeight;
-            return { top: top.bottom + 4, bottom: h - bottom.top + 4 };
+            return { top: top.bottom, bottom: h - bottom.top };
         }
 
         function fit() {
@@ -812,16 +836,20 @@
                 const tw = ctx.measureText(name).width;
                 const hgt = fs * 1.35;
                 if (!picking && !job.includes(id) && S.view.scale < 1.2) continue;
+                // with an order number the pill grows to the left: [(1) name]
+                const badge = order >= 0 ? hgt : 0;
+                const pw = tw + 12 + (badge ? badge - 2 : 0);
+                const left = x - pw / 2;
                 ctx.fillStyle = rgba(th.card, 0.78);
-                roundRect(x - tw / 2 - 6, y - hgt / 2, tw + 12, hgt, hgt / 2);
+                roundRect(left, y - hgt / 2, pw, hgt, hgt / 2);
                 ctx.fill();
                 ctx.fillStyle = rgba(th.content, 1);
-                ctx.fillText(name, x, y);
-                if (picking && order >= 0) {
-                    const bx = x - tw / 2 - 6, br = hgt * 0.5;
+                ctx.fillText(name, left + pw - 6 - tw / 2, y);
+                if (badge) {
+                    const bx = left + hgt / 2;
                     ctx.fillStyle = rgba(th.accent, 1);
-                    ctx.beginPath(); ctx.arc(bx, y, br, 0, Math.PI * 2); ctx.fill();
-                    ctx.fillStyle = '#fff';
+                    ctx.beginPath(); ctx.arc(bx, y, hgt / 2 - 1, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = cssColor('--on-accent-color', '#fff');
                     ctx.fillText(String(order + 1), bx, y + 0.5);
                 }
             }
