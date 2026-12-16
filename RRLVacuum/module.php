@@ -162,7 +162,8 @@ class RoborockLocalVacuum extends IPSModule
             return false;
         }
         $status = isset($result[0]) && is_array($result[0]) ? $result[0] : $result;
-        if (!is_array($status)) {
+        if (!is_array($status) || !isset($status['state'])) {
+            $this->SendDebug('Status', 'not a status: ' . json_encode($result), 0);
             return false;
         }
         $this->ApplyStatus($status);

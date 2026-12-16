@@ -227,8 +227,11 @@ class RoborockLocalServer extends IPSModule
             return '';
         }
         $rpc = $decoded['rpc'];
-        if ($rpc !== null && isset($rpc['id']) && ($rpc['result'] ?? null) !== ['retry']) {
-            // ["retry"] is provisional; the real answer follows with the same id
+        if ($rpc !== null && isset($rpc['id']) && ($rpc['result'] ?? null) !== ['retry']
+            && $this->GetBuffer('Pending' . $rpc['id']) !== '') {
+            // ["retry"] is provisional; the real answer follows with the same id.
+            // Only for requests still waiting: a late answer (after a timeout, or get_map_v1's ["ok"] after the map)
+            // would otherwise stay behind and be taken as the answer to a later request with the same id.
             $this->SetBuffer('Reply' . $rpc['id'], json_encode($rpc));
         }
         if (count($decoded['dps']) > 0) {
@@ -454,6 +457,7 @@ class RoborockLocalServer extends IPSModule
             return ['ok' => false, 'error' => $e->getMessage()];
         }
         $raw = $this->WaitForBuffer('Reply' . $id, $timeoutMs);
+        $this->EndRequest($id);
         if ($raw === null) {
             return ['ok' => false, 'error' => 'timeout'];
         }
@@ -478,6 +482,7 @@ class RoborockLocalServer extends IPSModule
         try {
             $this->Publish($duid, 'get_map_v1', [], ['security' => ['endpoint' => $endpoint, 'nonce' => bin2hex($nonce)]], $id);
         } catch (Throwable $e) {
+            $this->EndRequest($id);
             $this->SetBuffer('MapNonce' . $id, '');
             return ['ok' => false, 'error' => $e->getMessage()];
         }
@@ -502,8 +507,8 @@ class RoborockLocalServer extends IPSModule
             }
             IPS_Sleep(50);
         } while (microtime(true) < $deadline);
+        $this->EndRequest($id);
         $this->SetBuffer('Map' . $id, '');
-        $this->SetBuffer('Reply' . $id, '');
         $this->SetBuffer('MapNonce' . $id, '');
         return $result ?? ['ok' => false, 'error' => 'timeout'];
     }
@@ -523,6 +528,7 @@ class RoborockLocalServer extends IPSModule
             throw new RuntimeException($this->Translate('MQTT Client is not connected'));
         }
         $id ??= $this->NewRequestId();
+        $this->SetBuffer('Pending' . $id, '1');
         $ts = time();
         $plain = RoborockProtocol::EncodeRpcRequest($id, $method, $params, $ts, $extraInner);
         $frame = RoborockProtocol::EncodeFrame($device['localKey'], RoborockProtocol::RPC_REQUEST, $plain, random_int(100000, 999999), random_int(10000, 99999), $ts);
@@ -540,9 +546,20 @@ class RoborockLocalServer extends IPSModule
         return $id;
     }
 
+    /** A request id no running request uses; replies are matched to it until EndRequest. */
     private function NewRequestId(): int
     {
-        return random_int(10000, 32767);
+        do {
+            $id = random_int(10000, 32767);
+        } while ($this->GetBuffer('Pending' . $id) !== '');
+        return $id;
+    }
+
+    /** Stops accepting replies for the id and drops one that arrived. */
+    private function EndRequest(int $id): void
+    {
+        $this->SetBuffer('Pending' . $id, '');
+        $this->SetBuffer('Reply' . $id, '');
     }
 
     /** Waits for ReceiveData (another thread) to fill a buffer; empties it again. */
