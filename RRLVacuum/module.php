@@ -846,7 +846,9 @@ class RoborockLocalVacuum extends IPSModule
 
     private function TileStatus(array $status): array
     {
-        $state = (int) ($status['state'] ?? 0);
+        // before the first answer (after a restart or module update) the variables still hold the last known values
+        $status += ['state' => $this->GetValue('State'), 'battery' => $this->GetValue('Battery')];
+        $state = (int) $status['state'];
         $error = (int) ($status['error_code'] ?? 0);
         return [
             'online'     => $this->GetValue('Online'),
@@ -856,7 +858,7 @@ class RoborockLocalVacuum extends IPSModule
             'paused'     => $state === self::PAUSED,
             'error'      => $error,
             'errorText'  => $error === 0 ? '' : (self::ERRORS[$error] ?? 'Error code ' . $error),
-            'battery'    => (int) ($status['battery'] ?? 0),
+            'battery'    => (int) $status['battery'],
             'charging'   => (int) ($status['charge_status'] ?? 0) === 1 || $state === 8,
             'fan'        => (int) ($status['fan_power'] ?? 0),
             'water'      => (int) ($status['water_box_mode'] ?? 0),
