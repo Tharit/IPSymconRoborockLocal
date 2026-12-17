@@ -40,7 +40,7 @@ The vacuum instance has its own tile (HTML SDK, also full screen):
 
 ## Variables
 
-Online, state, battery, error (text and code), cleaning job running, cleaning time and area of the current job,
+State (including Offline when the robot stops answering), battery, error (text and code), cleaning job running, cleaning time and area of the current job,
 totals since the robot was set up (cleaning time, area, number of cleanings; refreshed when a job ends),
 fan power and water level (switchable), and per consumable (main brush, side brush, filter, sensors) the life left in %
 and in hours.

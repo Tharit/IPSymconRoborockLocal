@@ -30,6 +30,7 @@ class RoborockLocalVacuum extends IPSModule
     /** States in which the robot is out working: fast status and map refresh. */
     private const ACTIVE_STATES = [1, 4, 5, 6, 7, 11, 15, 16, 17, 18, 26, 29];
     private const PAUSED = 10;
+    private const OFFLINE = 101;
 
     private const ERRORS = [
         1 => 'LiDAR sensor error', 2 => 'Bumper stuck', 3 => 'Wheels suspended', 4 => 'Cliff sensor error',
@@ -157,7 +158,7 @@ class RoborockLocalVacuum extends IPSModule
             $misses = (int) $this->GetBuffer('Misses') + 1;
             $this->SetBuffer('Misses', (string) $misses);
             if ($misses >= self::OFFLINE_AFTER_MISSES) {
-                $this->SetOnline(false);
+                $this->SetOffline();
             }
             return false;
         }
@@ -752,7 +753,6 @@ class RoborockLocalVacuum extends IPSModule
         $previous = json_decode($this->GetBuffer('Status'), true) ?: [];
         $this->SetBuffer('Status', json_encode($status));
         $this->SetBuffer('Misses', '0');
-        $this->SetOnline(true);
 
         $state = (int) ($status['state'] ?? 0);
         $error = (int) ($status['error_code'] ?? 0);
@@ -852,7 +852,7 @@ class RoborockLocalVacuum extends IPSModule
         $state = (int) $status['state'];
         $error = (int) ($status['error_code'] ?? 0);
         return [
-            'online'     => $this->GetValue('Online'),
+            'online'     => $state !== self::OFFLINE,
             'state'      => $state,
             'stateText'  => self::STATES[$state] ?? ('State ' . $state),
             'active'     => $this->IsActive($status),
@@ -871,13 +871,18 @@ class RoborockLocalVacuum extends IPSModule
         ];
     }
 
-    private function SetOnline(bool $online): void
+    /** Sets State to Offline; the next status from the robot (answer or push) replaces it. */
+    private function SetOffline(): void
     {
-        if ($this->GetValue('Online') !== $online) {
-            $this->SetValue('Online', $online);
-            $status = json_decode($this->GetBuffer('Status'), true) ?: [];
-            $this->Tile(['status' => $this->TileStatus($status)]);
+        if ($this->GetValue('State') === self::OFFLINE) {
+            return;
         }
+        $this->SetValue('State', self::OFFLINE);
+        $status = ['state' => self::OFFLINE] + (json_decode($this->GetBuffer('Status'), true) ?: []);
+        $this->SetBuffer('Status', json_encode($status));
+        // no map refresh, status at the idle interval
+        $this->UpdateTimers($status);
+        $this->Tile(['status' => $this->TileStatus($status)]);
     }
 
     private function AfterStart(): bool
@@ -1003,7 +1008,8 @@ class RoborockLocalVacuum extends IPSModule
         foreach (self::STATES as $value => $caption) {
             $states[] = ['Value' => $value, 'Caption' => $this->Translate($caption)];
         }
-        $this->RegisterVariableBoolean('Online', $this->Translate('Online'), '~Alert.Reversed', 1);
+        // offline is a state (101), not a separate variable
+        $this->UnregisterVariable('Online');
         $this->RegisterVariableInteger('State', $this->Translate('State'), $this->ValueEnumeration($states), 2);
         $this->RegisterVariableInteger('Battery', $this->Translate('Battery'), '~Battery.100', 3);
         $this->RegisterVariableString('Error', $this->Translate('Error'), '', 4);
